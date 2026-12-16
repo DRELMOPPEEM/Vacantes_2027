@@ -73,6 +73,15 @@ details.more summary::before{content:'▸ ';color:var(--accent)}
 details.more[open] summary::before{content:'▾ '}
 details.more summary span{color:var(--muted);font-size:12px;margin-left:6px}
 .foot-note{font-size:12px;color:var(--muted);padding:0 4px}
+.mdl{position:fixed;inset:0;background:rgba(22,33,62,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto}
+.mdl[hidden]{display:none}
+.mdl-box{background:#fff;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.25);width:min(1100px,100%);padding:18px 20px}
+.mdl-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;border-bottom:1px solid var(--line);padding-bottom:8px}
+.mdl-head h3{margin:0;font-size:18px}
+.mdl-x{border:0;background:#f3f2f1;border-radius:50%;width:34px;height:34px;font-size:16px;cursor:pointer}
+.mdl-tw{max-height:60vh;overflow:auto}
+.mdl-tw thead th{position:sticky;top:0}
+#mdl-b tr{cursor:pointer}
 #v-panel [data-m]{display:none}
 #v-panel[data-mode="res"] [data-m="res"],#v-panel[data-mode="ugel"] [data-m="ugel"],#v-panel[data-mode="vac"] [data-m="vac"],#v-panel[data-mode="ie"] [data-m="ie"]{display:block}
 #v-panel[data-mode="res"] .hero[data-m="res"]{display:grid}
@@ -248,7 +257,7 @@ footer b{color:var(--fg)}
 
   <section class="tile s7" data-m="res">
     <h3>Avance por UGEL</h3>
-    <div class="hint">% de IE con ficha validada · a la derecha, IE por validar · clic para filtrar</div>
+    <div class="hint">% de IE con ficha validada · a la derecha, IE por validar · <b>clic en una barra para ver la relación de IE</b></div>
     <div class="legend"><span><i style="background:#1aab40"></i>Validadas</span><span><i style="background:#f3c4ad"></i>Por validar</span></div>
     <div class="chart" id="x-ugel"></div>
   </section>
@@ -369,6 +378,25 @@ footer b{color:var(--fg)}
       </div>
     </section>
     <div id="ficha-body"><div class="tile q-hint">Escribe un código o nombre y elige una IE de la lista.</div></div>
+  </div>
+</div>
+
+<div class="mdl" id="mdl" hidden>
+  <div class="mdl-box" role="dialog" aria-modal="true" aria-labelledby="mdl-t">
+    <div class="mdl-head">
+      <div><h3 id="mdl-t"></h3><div class="hint" id="mdl-s"></div></div>
+      <button class="mdl-x" id="mdl-x" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="ficha-top" style="margin:8px 0">
+      <div class="sl"><label for="mdl-e">Estado</label><select id="mdl-e">
+        <option value="P">Sin validar</option><option value="PS">Sin validar – sin registro</option><option value="PV">Sin validar – en proceso</option>
+        <option value="A">Validadas</option><option value="">Todas</option></select></div>
+      <div class="sl"><label for="mdl-d">Distrito</label><select id="mdl-d"></select></div>
+      <div class="sl" style="flex:1"><label for="mdl-q">Buscar</label><input id="mdl-q" type="search" placeholder="Nombre o código…" style="height:34px;border:1px solid #c8c6c4;border-radius:4px;padding:0 10px"></div>
+      <button class="btn xl" id="mdl-xl" style="align-self:flex-end">Descargar Excel</button>
+    </div>
+    <div class="tw mdl-tw"><table><thead><tr><th>#</th><th>Distrito</th><th>Cód. local</th><th>Cód. modular</th><th>Institución educativa</th><th>Nivel</th><th>Estado</th></tr></thead><tbody id="mdl-b"></tbody></table></div>
+    <div class="hint" style="margin-top:6px">Clic en una fila para abrir la ficha de la IE</div>
   </div>
 </div>
 
@@ -1113,7 +1141,7 @@ function drawExec(){
   hbar($('x-ugel'), by.map(d => ({key: d.u, label: d.u, on: F.ugel === d.u, dim: F.ugel && F.ugel !== d.u,
     parts: [{v: d.p, color: '#1aab40'}, {v: 100 - d.p, color: '#f3c4ad'}], text: `${pct(d.p)} · ${fmt(d.n - d.a)} por validar`,
     tip: [d.u, `Validadas: ${fmt(d.a)} de ${fmt(d.n)} (${pct(d.p)})`, `Por validar: ${fmt(d.n - d.a)}`, ...(PLAZO ? [`Ritmo necesario: ≈${fmt(ritmo(d.n - d.a))} IE por día`] : [])]})),
-    {click: k => toggle('ugel', k), max: 100, bh: 34, aria: 'Avance de validación por UGEL'});
+    {click: k => showList(k), max: 100, bh: 34, aria: 'Avance de validación por UGEL'});
   // grados
   const items = []; let entry = 0, tot = 0;
   NIVS.forEach(nv => {
@@ -1131,6 +1159,49 @@ function drawExec(){
   hbar($('x-grado'), items, {bh: 22, aria: 'Vacantes por grado'});
 }
 
+
+/* ---------- Relación de IE desde el gráfico ---------- */
+const MD = {u: null, e: 'P', d: '', q: ''};
+function mdlRows(){
+  const q = MD.q.trim().toUpperCase();
+  return sel(['ugel', 'est', 'dist']).filter(r => r.ugel === MD.u && eMatch(r, MD.e) && (!MD.d || r.dist === MD.d) && (!q || r.nom.toUpperCase().includes(q) || String(r.cod).includes(q) || String(r.loc).includes(q)))
+    .sort((a, b) => a.dist.localeCompare(b.dist) || a.nom.localeCompare(b.nom) || a.niv.localeCompare(b.niv));
+}
+function drawList(){
+  const base = sel(['ugel', 'est', 'dist']).filter(r => r.ugel === MD.u);
+  const n = base.length, a = sum(base, r => r.act);
+  set('mdl-t', `${MD.u} · relación de instituciones educativas`);
+  set('mdl-s', `${fmt(a)} validadas y ${fmt(n - a)} sin validar de ${fmt(n)} IE${F.niv ? ' de ' + F.niv.toLowerCase() : ''} · corte ${dt(D.meta.ultima)}`);
+  const ds = [...new Set(base.filter(r => eMatch(r, MD.e)).map(r => r.dist))].sort();
+  if (MD.d && !ds.includes(MD.d)) MD.d = '';
+  const sd = $('mdl-d'); sd.replaceChildren(new Option('Todos los distritos', ''), ...ds.map(d => new Option(d, d))); sd.value = MD.d;
+  $('mdl-e').value = MD.e;
+  const rows = mdlRows();
+  $('mdl-b').replaceChildren(...rows.map((r, i) => {
+    const tr = mkE('tr'); const b = mkE('span', 'badge ' + r.e4.toLowerCase(), EST4[r.e4]); const bt = mkE('td'); bt.append(b);
+    tr.append(mkE('td', 'muted', String(i + 1)), mkE('td', null, r.dist), mkE('td', null, String(r.loc)), mkE('td', null, String(r.cod)), mkE('td', null, r.nom), mkE('td', null, r.niv), bt);
+    tr.onclick = () => { closeList(); openLocal(r.loc, r.cod); }; return tr;
+  }));
+  if (!rows.length) { const tr = mkE('tr'); const td = mkE('td', 'empty', 'No hay IE con estos filtros'); td.colSpan = 7; tr.append(td); $('mdl-b').append(tr); }
+}
+function showList(u){ MD.u = u; MD.e = 'P'; MD.d = ''; MD.q = ''; $('mdl-q').value = ''; drawList(); $('mdl').hidden = false; document.body.style.overflow = 'hidden'; }
+function closeList(){ $('mdl').hidden = true; document.body.style.overflow = ''; }
+$('mdl-x').onclick = closeList;
+$('mdl').addEventListener('click', e => { if (e.target === $('mdl')) closeList(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('mdl').hidden) closeList(); });
+$('mdl-e').onchange = e => { MD.e = e.target.value; drawList(); };
+$('mdl-d').onchange = e => { MD.d = e.target.value; drawList(); };
+$('mdl-q').addEventListener('input', e => { MD.q = e.target.value; drawList(); });
+$('mdl-xl').onclick = () => {
+  if (typeof XLSX === 'undefined') return save();
+  const rows = mdlRows().map((r, i) => ({'N.°': i + 1, 'UGEL': r.ugel, 'Distrito': r.dist, 'Cód. local': r.loc, 'Cód. modular': r.cod, 'Institución educativa': r.nom, 'Nivel': r.niv,
+    'Estado': EST4[r.e4], 'Vacantes': r.vac, 'Última modificación': r.mod ? fdate(r.f) : ''}));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheet(rows, [5, 9, 24, 10, 12, 44, 11, 30, 10, 14]), 'Relación de IE');
+  XLSX.utils.book_append_sheet(wb, infoSheet([['UGEL', MD.u], ['Estado', E_LBL[MD.e]], ['Distrito', MD.d || 'Todos'], ['IE en la lista', rows.length]]), 'Información');
+  const tag = ({P: 'sin_validar', PS: 'sin_registro', PV: 'en_proceso', A: 'validadas', '': 'todas'})[MD.e];
+  save(wb, `relacion_IE_${MD.u.replace(' ', '')}_${tag}_${D.meta.ultima.slice(0, 10)}.xlsx`);
+};
 
 function render(){
   selects();
